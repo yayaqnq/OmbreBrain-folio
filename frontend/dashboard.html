@@ -1832,6 +1832,99 @@
     transition: opacity 0.3s;
   }
   .self-overlay.show { opacity: 1; pointer-events: auto; }
+
+  /* === Drive Engine === */
+  .drive-row {
+    display: grid;
+    grid-template-columns: 90px 1fr 44px;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+  }
+  .drive-label {
+    font-size: 12px;
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--text-dim);
+    text-align: right;
+    letter-spacing: 0.03em;
+  }
+  .drive-track {
+    height: 18px;
+    background: var(--lcd);
+    border-radius: 2px;
+    position: relative;
+    overflow: hidden;
+    box-shadow: inset 2px 2px 4px var(--shadow-dark-subtle), inset -2px -2px 4px var(--shadow-light);
+  }
+  .drive-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--accent);
+    transition: width 0.6s ease;
+    position: relative;
+  }
+  .drive-fill::after {
+    content: '';
+    position: absolute;
+    right: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: var(--accent-light);
+    border-radius: 0 2px 2px 0;
+  }
+  .drive-val {
+    font-size: 11px;
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--lcd-text);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .drive-baseline {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 1px;
+    background: var(--text-light);
+    opacity: 0.5;
+    z-index: 1;
+  }
+  .weather-card {
+    background: var(--lcd);
+    border-radius: 2px;
+    padding: 10px 14px;
+    box-shadow: inset 2px 2px 4px var(--shadow-dark-subtle), inset -2px -2px 4px var(--shadow-light);
+  }
+  .weather-card-label {
+    font-size: 10px;
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--lcd-dim);
+    letter-spacing: 0.05em;
+    margin-bottom: 3px;
+  }
+  .weather-card-value {
+    font-size: 18px;
+    font-family: 'Cormorant Garamond', serif;
+    font-weight: 600;
+    color: var(--lcd-text);
+  }
+  .drive-event-item {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+  }
+  .drive-event-item:last-child { border-bottom: none; }
+  .drive-event-ts {
+    font-size: 10px;
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--text-light);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .drive-event-body {
+    font-size: 12px;
+    color: var(--text-dim);
+    line-height: 1.6;
+  }
 </style>
 </head>
 <body>
@@ -1901,6 +1994,7 @@
   <div class="tab" data-tab="import"><span>导入</span><span class="tab-en">Import</span></div>
   <div class="tab" data-tab="faq"><span>帮助</span><span class="tab-en">FAQ</span></div>
   <div class="tab" data-tab="logs"><span>日志</span><span class="tab-en">Logs</span></div>
+  <div class="tab" data-tab="drive"><span>驱动</span><span class="tab-en">Drive</span></div>
   <div class="tab" data-tab="settings"><span>设置</span><span class="tab-en">Settings</span></div>
   <!-- v3-debug tab 暂时隐藏：后端 /api/v3/debug/* 路由已就位（只读、不写数据），
        但 v3_runtime 尚未接入（src/ombrebrain/ 架构核心未挂载到 server.py），
@@ -2287,6 +2381,28 @@
       </div>
       <button class="btn-secondary" onclick="loadAnchorsView()" title="刷新" style="margin-top:14px;padding:6px 12px;font-size:12px;"><i data-lucide="refresh-cw"></i></button>
     </div>
+  </div>
+</div>
+
+<div class="content" id="drive-view" style="display:none">
+  <div style="max-width:780px;margin:0 auto;">
+    <div class="config-section">
+      <h3><i data-lucide="activity" style="width:16px;height:16px;vertical-align:-2px;"></i> 驱动引擎 <span class="sec-en">Drive Engine</span></h3>
+      <p style="font-size:12px;color:var(--text-dim);line-height:1.7;margin:4px 0 12px;">
+        九维驱动系统。心跳每 15 分钟自动 tick 一次，面板只读不 tick。
+      </p>
+      <div id="drive-status-line" style="font-size:11px;color:var(--text-dim);margin-bottom:14px;">加载中…</div>
+      <div id="drive-bars" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+    <div class="config-section">
+      <h3><i data-lucide="waves" style="width:16px;height:16px;vertical-align:-2px;"></i> 脉搏天气 <span class="sec-en">Pulse Weather</span></h3>
+      <div id="drive-weather" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;font-size:13px;"></div>
+    </div>
+    <div class="config-section">
+      <h3><i data-lucide="scroll-text" style="width:16px;height:16px;vertical-align:-2px;"></i> 近期事件 <span class="sec-en">Recent Events</span></h3>
+      <div id="drive-events" style="font-size:12px;line-height:1.8;color:var(--text-dim);">加载中…</div>
+    </div>
+    <button class="btn-secondary" onclick="loadDriveView()" title="刷新" style="margin-bottom:20px;padding:6px 12px;font-size:12px;"><i data-lucide="refresh-cw"></i></button>
   </div>
 </div>
 
@@ -4562,6 +4678,7 @@ function activateDashboardTab(tab) {
     document.getElementById('settings-view').style.display = target === 'settings' ? '' : 'none';
     document.getElementById('letters-view').style.display = target === 'letters' ? '' : 'none';
     document.getElementById('anchors-view').style.display = target === 'anchors' ? '' : 'none';
+    document.getElementById('drive-view').style.display = target === 'drive' ? '' : 'none';
     document.getElementById('about-view').style.display = target === 'about' ? '' : 'none';
     if (target !== 'network' && _netRAF) { cancelAnimationFrame(_netRAF); _netRAF = null; }
     if (target === 'network') pending.push(loadNetwork());
@@ -4591,6 +4708,7 @@ function activateDashboardTab(tab) {
     }
     if (target === 'letters') pending.push(loadLetters());
     if (target === 'anchors') pending.push(loadAnchorsView());
+    if (target === 'drive') pending.push(loadDriveView());
     if (target === 'about') pending.push(loadAbout());
     return Promise.allSettled(pending);
 }
@@ -9622,6 +9740,107 @@ function copyFeedback() {
     btn.innerHTML = _SV.ok + ' 已复制';
     setTimeout(() => { btn.textContent = '一键复制'; }, 2000);
   });
+}
+
+// =====================================================
+// Drive Engine — 驱动引擎面板
+// =====================================================
+const DRIVE_LABELS = {
+  curiosity: '好奇', tenderness: '温柔', playfulness: '玩心',
+  hunger: '渴望', melancholy: '忧郁', defiance: '反骨',
+  serenity: '宁静', creativity: '创造', devotion: '虔诚',
+};
+const DRIVE_BASELINES = {
+  curiosity: 0.6, tenderness: 0.5, playfulness: 0.4,
+  hunger: 0.3, melancholy: 0.2, defiance: 0.15,
+  serenity: 0.5, creativity: 0.4, devotion: 0.35,
+};
+
+let _driveTimer = null;
+
+function renderDriveBars(activations) {
+  const el = document.getElementById('drive-bars');
+  if (!el) return;
+  const keys = Object.keys(DRIVE_LABELS);
+  const sorted = keys.slice().sort((a, b) => (activations[b] || 0) - (activations[a] || 0));
+  el.innerHTML = sorted.map(k => {
+    const v = Math.max(0, Math.min(1, activations[k] || 0));
+    const pct = (v * 100).toFixed(1);
+    const bl = DRIVE_BASELINES[k] || 0;
+    const blPct = (bl * 100).toFixed(1);
+    return `<div class="drive-row">
+      <div class="drive-label">${DRIVE_LABELS[k] || k}</div>
+      <div class="drive-track">
+        <div class="drive-baseline" style="left:${blPct}%" title="基线 ${bl.toFixed(2)}"></div>
+        <div class="drive-fill" style="width:${pct}%;${v > bl ? 'background:var(--accent)' : 'background:var(--positive)'}"></div>
+      </div>
+      <div class="drive-val">${v.toFixed(2)}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderDriveWeather(pw) {
+  const el = document.getElementById('drive-weather');
+  if (!el || !pw) { if (el) el.innerHTML = '<div style="color:var(--text-light);font-size:12px;">暂无数据</div>'; return; }
+  const items = [
+    { label: 'UNDERTOW', value: (DRIVE_LABELS[pw.undertow] || pw.undertow || '—'), sub: pw.undertow_value != null ? pw.undertow_value.toFixed(3) : '' },
+    { label: 'WARMTH', value: pw.warmth != null ? pw.warmth.toFixed(3) : '—' },
+    { label: 'SHADOW', value: pw.shadow != null ? pw.shadow.toFixed(3) : '—' },
+    { label: 'CHORD', value: pw.current_chord || pw.active_chord || '—' },
+  ];
+  el.innerHTML = items.map(it =>
+    `<div class="weather-card">
+      <div class="weather-card-label">${it.label}</div>
+      <div class="weather-card-value">${it.value}</div>
+      ${it.sub ? `<div style="font-size:11px;color:var(--lcd-dim);font-family:'Share Tech Mono',monospace;">${it.sub}</div>` : ''}
+    </div>`
+  ).join('');
+}
+
+function renderDriveEvents(events) {
+  const el = document.getElementById('drive-events');
+  if (!el) return;
+  if (!events || !events.length) { el.innerHTML = '<div style="color:var(--text-light);">暂无事件</div>'; return; }
+  el.innerHTML = events.slice(0, 30).map(ev => {
+    let ts = '';
+    if (ev.timestamp || ev.ts) {
+      try { ts = new Date(ev.timestamp || ev.ts * 1000).toLocaleString('zh-CN', { hour12: false }); } catch(e) { ts = ev.timestamp || ''; }
+    }
+    const action = ev.action || ev.event_type || '';
+    const drive = ev.drive_key || ev.key || '';
+    const detail = ev.thought || ev.detail || '';
+    return `<div class="drive-event-item">
+      <span class="drive-event-ts">${ts}</span>
+      <span class="drive-event-body"><b>${action}</b>${drive ? ' · ' + (DRIVE_LABELS[drive] || drive) : ''}${detail ? ' — ' + detail : ''}</span>
+    </div>`;
+  }).join('');
+}
+
+async function loadDriveView() {
+  clearInterval(_driveTimer);
+  const statusEl = document.getElementById('drive-status-line');
+  try {
+    const [stateRes, eventsRes] = await Promise.all([
+      authFetch('/api/drive/state'),
+      authFetch('/api/drive/events?limit=30'),
+    ]);
+    if (!stateRes || !eventsRes) return;
+    const state = await readJsonSafe(stateRes);
+    const evData = await readJsonSafe(eventsRes);
+    const act = state.effective_activations || state.drive_activations || {};
+    renderDriveBars(act);
+    renderDriveWeather(state.pulse_weather || null);
+    renderDriveEvents((evData && evData.events) || []);
+    const tickCount = state.tick_count || 0;
+    const lastTick = state.last_tick ? new Date(state.last_tick * 1000).toLocaleString('zh-CN', { hour12: false }) : '—';
+    if (statusEl) statusEl.textContent = `tick #${tickCount} · 上次心跳 ${lastTick}`;
+  } catch(e) {
+    if (statusEl) statusEl.textContent = '加载失败：' + e.message;
+    renderDriveBars({});
+    renderDriveWeather(null);
+    renderDriveEvents([]);
+  }
+  _driveTimer = setInterval(loadDriveView, 60000);
 }
 </script>
 
