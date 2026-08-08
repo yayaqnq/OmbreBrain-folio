@@ -1028,6 +1028,56 @@ def register(mcp) -> None:
 
 
     # =============================================================
+    # Snapshot / rewind routes (custom)
+    # =============================================================
+
+    @mcp.custom_route("/api/bucket/{bucket_id}/snapshots", methods=["GET"])
+    async def api_bucket_snapshots(request):
+        """列出某条记忆的历史版本(最新在前)。"""
+        bucket_id = request.path_params["bucket_id"]
+        snaps = await sh.bucket_mgr.list_snapshots(bucket_id)
+        return JSONResponse({
+            "id": bucket_id,
+            "count": len(snaps),
+            "snapshots": [{k: v for k, v in s.items() if k != "path"} for s in snaps],
+        })
+
+    @mcp.custom_route("/api/bucket/{bucket_id}/snapshots/{ts}", methods=["GET"])
+    async def api_bucket_snapshot_detail(request):
+        """读某一版历史的完整内容。"""
+        bucket_id = request.path_params["bucket_id"]
+        try:
+            ts = int(request.path_params["ts"])
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "bad timestamp"}, status_code=400)
+        import snapshot_store
+        snap = snapshot_store.read_snapshot(sh.bucket_mgr.base_dir, bucket_id, ts)
+        if not snap:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return JSONResponse(snap)
+
+    @mcp.custom_route("/api/bucket/{bucket_id}/snapshots/{ts}/restore", methods=["POST"])
+    async def api_bucket_snapshot_restore(request):
+        """把记忆退回某一版。需要 body 带 {"confirm":"RESTORE"}。"""
+        bucket_id = request.path_params["bucket_id"]
+        try:
+            ts = int(request.path_params["ts"])
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "bad timestamp"}, status_code=400)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if (body or {}).get("confirm") != "RESTORE":
+            return JSONResponse({"error": 'need {"confirm":"RESTORE"}'}, status_code=400)
+        if not await sh.bucket_mgr.get(bucket_id):
+            return JSONResponse({"error": "not found"}, status_code=404)
+        ok = await sh.bucket_mgr.restore_snapshot(bucket_id, ts)
+        if not ok:
+            return JSONResponse({"error": "restore failed"}, status_code=400)
+        return JSONResponse({"ok": True, "id": bucket_id, "restored_to": ts})
+
+    # =============================================================
     # /api/search、/api/duplicates、/api/network、/api/breath、/api/breath-debug
     # —— 已拆分到 web/search.py
     # =============================================================

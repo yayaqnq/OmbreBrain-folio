@@ -343,6 +343,18 @@ class Dehydrator:
                 timeout=self.timeout_seconds,
             )
 
+        fb_cfg = config.get("dehydration_fallback", {})
+        fb_key = fb_cfg.get("api_key", "")
+        self.fallback_model = fb_cfg.get("model", self.model)
+        if fb_key:
+            self.fallback_client: Optional[AsyncOpenAI] = AsyncOpenAI(
+                api_key=fb_key,
+                base_url=self.base_url,
+                timeout=self.timeout_seconds,
+            )
+        else:
+            self.fallback_client = None
+
         # --- SQLite dehydration cache ---
         # --- SQLite 脱水缓存：content hash → summary ---
         db_path = os.path.join(config["buckets_dir"], "dehydration_cache.db")
@@ -452,7 +464,8 @@ class Dehydrator:
         """统一 chat 入口：对 429 / 5xx / 超时等瞬时错误做指数退避重试。
 
         真正的单次调用在 _chat_once；这里只负责重试与退避，让 Gemini 免费层
-        偶发的 429/503 不至于直接把脱水/合并打挂（见 README 故障表）。"""
+        偶发的 429/503 不至于直接把脱水/合并打挂（见 README 故障表）。
+        免费额度耗尽时自动切换付费 key（fallback_client）。"""
         last_exc: BaseException | None = None
         for attempt in range(_RETRY_MAX_ATTEMPTS):
             try:
@@ -460,6 +473,12 @@ class Dehydrator:
                     system, user, max_tokens=max_tokens, temperature=temperature
                 )
             except Exception as e:
+                is_rate = "429" in str(e) or "rate" in str(e).lower() or "resource" in str(e).lower()
+                if is_rate and self.fallback_client:
+                    logger.info("免费额度限流, 切换付费 key (%s)", self.fallback_model)
+                    return await self._chat_once_with_fallback(
+                        system, user, max_tokens=max_tokens, temperature=temperature
+                    )
                 if not self._is_transient_error(e) or attempt == _RETRY_MAX_ATTEMPTS - 1:
                     raise
                 last_exc = e
@@ -472,6 +491,34 @@ class Dehydrator:
         if last_exc is not None:
             raise last_exc
         return ""
+
+    async def _chat_once_with_fallback(
+        self,
+        system: str,
+        user: str,
+        *,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+    ) -> str:
+        """使用 fallback_client + fallback_model 调用 LLM。"""
+        if self.fallback_client is None:
+            return ""
+        response = await self.fallback_client.chat.completions.create(
+            model=self.fallback_model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            temperature=temperature if temperature is not None else self.temperature,
+            extra_body=self.extra_body or None,
+            **chat_completion_token_limit(
+                self.fallback_model,
+                max_tokens if max_tokens is not None else self.max_tokens,
+            ),
+        )
+        if not response.choices:
+            return ""
+        return response.choices[0].message.content or ""
 
     async def _chat_once(
         self,

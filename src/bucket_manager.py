@@ -2258,6 +2258,14 @@ class BucketManager:
             logger.warning(f"Failed to load bucket for update / 加载桶失败: {file_path}: {e}")
             return False
 
+        _pre_snapshot = None
+        try:
+            import snapshot_store
+            if snapshot_store.is_substantive(kwargs):
+                _pre_snapshot = (dict(post.metadata), post.content)
+        except Exception:
+            _pre_snapshot = None
+
         # Work out the final pin/type state before mutating the post.  Type is
         # also a physical-storage decision, so unsupported values must fail
         # here instead of being written into frontmatter and reported as a
@@ -2486,6 +2494,16 @@ class BucketManager:
                 post.get("domain") or [_DEFAULT_DOMAIN_NAME],
                 str(post.get("status") or "active"),
             )
+
+        if _pre_snapshot is not None:
+            try:
+                import snapshot_store
+                snapshot_store.write_snapshot(
+                    self.base_dir, bucket_id,
+                    _pre_snapshot[0], _pre_snapshot[1],
+                )
+            except Exception:
+                pass
 
         try:
             committed_path = self._commit_bucket_update(
@@ -2720,6 +2738,17 @@ class BucketManager:
         if not file_path:
             return False
 
+        # --- 删除前存快照 ---
+        try:
+            _del_post = frontmatter.load(file_path)
+            import snapshot_store
+            snapshot_store.write_snapshot(
+                self.base_dir, bucket_id,
+                dict(_del_post.metadata), _del_post.content or "",
+            )
+        except Exception:
+            pass
+
         # --- 读取文件，写入 deleted_at，移入 archive/ ---
         try:
             post = frontmatter.load(file_path)
@@ -2762,6 +2791,50 @@ class BucketManager:
             dict(post.metadata),
         )
         return True
+
+    # ---------------------------------------------------------
+    # Snapshot / rewind helpers
+    # 快照 / 版本回退辅助方法
+    # ---------------------------------------------------------
+    def list_snapshots(self, bucket_id: str) -> list[dict]:
+        import snapshot_store
+        return snapshot_store.list_snapshots(self.base_dir, bucket_id)
+
+    async def restore_snapshot(self, bucket_id: str, ts: int) -> dict:
+        import snapshot_store
+        snap = snapshot_store.read_snapshot(self.base_dir, bucket_id, ts)
+        if snap is None:
+            return {"ok": False, "error": "snapshot_not_found"}
+        async with self._bucket_turn(bucket_id):
+            return await self._restore_snapshot_locked(bucket_id, snap)
+
+    async def _restore_snapshot_locked(self, bucket_id: str, snap: dict) -> dict:
+        import snapshot_store
+        file_path = self._find_bucket_file(bucket_id)
+        if not file_path:
+            return {"ok": False, "error": "bucket_not_found"}
+        try:
+            post = frontmatter.load(file_path)
+        except Exception as e:
+            return {"ok": False, "error": f"load_failed: {e}"}
+        snapshot_store.write_snapshot(
+            self.base_dir, bucket_id,
+            dict(post.metadata), post.content or "",
+        )
+        old_meta = snap.get("metadata") or {}
+        post.content = snap.get("content") or ""
+        skip = {"type", "protected", "highlight", "pinned"}
+        for k, v in old_meta.items():
+            if k not in skip:
+                post[k] = v
+        post["last_active"] = now_iso()
+        _atomic_write_text(file_path, frontmatter.dumps(post))
+        self._invalidate_bm25()
+        self._queue_derived_state(
+            bucket_id, content=post.content or "",
+            queue_content=True, queue_meaning=False,
+        )
+        return {"ok": True, "restored_ts": snap.get("timestamp", "")}
 
     # ---------------------------------------------------------
     # Touch bucket (refresh activation time + increment count)

@@ -33,7 +33,7 @@ import logging
 import asyncio
 import time
 from contextlib import asynccontextmanager
-from typing import Optional, Awaitable
+from typing import Literal, Optional, Awaitable
 import httpx
 
 
@@ -68,6 +68,9 @@ from tools import anchor as _t_anchor
 from tools import plan as _t_plan
 from tools import dream as _t_dream
 from tools import i as _t_i
+from tools import tree as _t_tree
+from tools import rewind as _t_rewind
+from tools import drive as _t_drive
 
 # --- Load config & init logging / 加载配置 & 初始化日志 ---
 config = load_config()
@@ -232,6 +235,19 @@ dehydrator = Dehydrator(config)                      # Dehydrator / 脱水器
 decay_engine = DecayEngine(config, bucket_mgr)       # Decay engine / 衰减引擎
 import_engine = ImportEngine(config, bucket_mgr, dehydrator, embedding_engine)  # Import engine / 导入引擎
 migrate_engine = MigrateEngine(config, bucket_mgr, embedding_engine)              # Migrate engine / 记忆包迁移引擎
+
+# --- Desire Engine / 驱动引擎 ---
+from desire_engine import DesireEngine
+_desire_db = os.path.join(config.get("buckets_dir", "buckets"), "desire.db")
+_desire = DesireEngine(db_path=_desire_db)
+try:
+    _purged = _desire.purge_thoughts_by_source("dp_memory")
+    if _purged:
+        logger.info(f"[desire] purged {_purged} stale dp_memory thoughts")
+except Exception:
+    pass
+_t_drive.init_desire(_desire)
+_last_signal_ts: list = [0.0]
 
 # --- GitHub Sync / GitHub 同步 ---
 from github_sync import GitHubSync  # type: ignore
@@ -1081,6 +1097,69 @@ async def I(
     )
 
 
+# =============================================================
+# Custom tools — tree / rewind / drive / undercurrent
+# 定制工具 —— 记忆树 / 版本回退 / 驱动条
+# =============================================================
+
+@mcp.tool()
+async def tree(bucket_id: str = "", depth: int = 3) -> str:
+    """看记忆之间的来龙去脉(记忆树)。传 bucket_id 看上下游，不传列出所有线头。用 trace(bucket_id, parent_id="另一条的ID") 挂关系。"""
+    return await _with_notice(
+        _t_tree.dispatch(bucket_id=bucket_id, depth=depth),
+        op="tree",
+        args={"bucket_id": bucket_id, "depth": depth},
+    )
+
+
+@mcp.tool()
+async def rewind(bucket_id: str, to: str = "") -> str:
+    """看某条记忆的历史版本，或把它退回之前某一版（改错了能撤回）。to 留空只列版本；to="1" 退到上一版。"""
+    return await _with_notice(
+        _t_rewind.dispatch(bucket_id=bucket_id, to=to),
+        op="rewind",
+        args={"bucket_id": bucket_id, "to": to},
+    )
+
+
+DriveKeyName = Literal[
+    "attachment", "libido", "possessiveness", "reflection",
+    "stewardship", "curiosity", "social", "fatigue", "stress",
+]
+ChordName = Literal[
+    "C6", "Am7", "Gsus4", "Dmaj7", "Amaj7", "Fmaj7",
+    "Fmaj7#11", "Gmaj7", "Dm7", "Em7", "F#dim", "Bm7b5",
+]
+DriveActionName = Literal["stir", "settle", "break", "pass"]
+
+
+@mcp.tool(name="undercurrent")
+def undercurrent_tool() -> dict:
+    """weather当前状态与详细展开层。"""
+    return _t_drive.dispatch_undercurrent()
+
+
+@mcp.tool(name="drive")
+def drive_tool(
+    action: DriveActionName,
+    drive_key: DriveKeyName,
+    delta: float = 0.18,
+    thought: str = "",
+    chord: Optional[ChordName] = None,
+    discernment: str = "",
+    territorial: str = "",
+    clutch: str = "",
+    strain: str = "",
+    charge: str = "",
+) -> dict:
+    """调Drive。action=stir/settle/break/pass。drive_key：九维之一。thought：念头主通道。chord：可选和弦枚举。"""
+    return _t_drive.dispatch_drive(
+        action=action, drive_key=drive_key, delta=delta, thought=thought,
+        chord=chord, discernment=discernment, territorial=territorial,
+        clutch=clutch, strain=strain, charge=charge,
+    )
+
+
 # Pydantic 默认的 ``extra=ignore`` 会让拼错的 MCP 参数看似调用成功；
 # 写工具甚至会在未应用客户端目标字段时仍创建记忆。breath 和 trace
 # 已有严格适配层，其余公开工具使用相同边界，并同步 FastMCP
@@ -1110,6 +1189,9 @@ for _strict_tool_name in (
     "letter_lock_update",
     "letter_read",
     "I",
+    "tree",
+    "rewind",
+    "drive",
 ):
     try:
         _forbid_unknown_tool_arguments(_strict_tool_name)
@@ -1293,10 +1375,33 @@ if __name__ == "__main__":
             ) if _mcp_auth_required
             else "关闭(免 token 直连，仅限本机回环/显式高风险豁免)",
         )
-        # Forwarded headers are validated inside the application against
-        # OMBRE_TRUSTED_PROXY_CIDRS.  Uvicorn's default proxy middleware rewrites
-        # scope["client"] before our guards run, which discards the immediate
-        # proxy address and makes that trust decision impossible.
+        # --- Desire engine heartbeat (900s tick) ---
+        import threading
+
+        async def _desire_heartbeat_loop():
+            await asyncio.sleep(60)
+            try:
+                from desire_engine import DESIRE_TICK_SECONDS as _tick_sec
+            except Exception:
+                _tick_sec = 900
+            tick_sec = float(_tick_sec or 900)
+            while True:
+                try:
+                    now = time.time()
+                    has_signal = (now - _last_signal_ts[0]) < tick_sec
+                    _desire.tick(idle_seconds=tick_sec, has_signal=has_signal)
+                    logger.info("Desire heartbeat tick")
+                except Exception as e:
+                    logger.warning(f"Desire heartbeat failed: {e}")
+                await asyncio.sleep(tick_sec)
+
+        def _start_desire_heartbeat():
+            loop = asyncio.new_event_loop()
+            loop.run_until_complete(_desire_heartbeat_loop())
+
+        _hb = threading.Thread(target=_start_desire_heartbeat, daemon=True)
+        _hb.start()
+
         uvicorn.run(
             _app,
             host=_BIND_HOST,

@@ -1351,3 +1351,41 @@ async def cascade_plan_resolved_to_buckets(plan_meta: dict, plan_id: str) -> lis
 # 向后兼容：保留下划线别名（部分历史调用点用 _ 前缀）
 _check_duplicate_for = check_duplicate_for
 _check_plan_resolution = check_plan_resolution
+
+
+# ==========================================================
+# _resolve_bucket — 把用户给的"记忆 ID 或名字"解析成一个桶
+# tree / rewind / 及其他需要按名称模糊定位桶的工具共用
+# ==========================================================
+
+async def resolve_bucket(ref: str):
+    """把用户给的"记忆ID 或 名字"解析成一个桶。
+
+    返回 (bucket, 错误提示)。成功时 err 为 None;失败时 bucket 为 None。
+    先当 ID 试,不中再按名字找(精确优先,唯一模糊命中也认)——
+    人不会记 292c18e8a2d9 这种,得让名字能用。
+    """
+    q = str(ref or "").strip()
+    if not q:
+        return None, "请给记忆的名字或 ID。"
+    hit = await rt.bucket_mgr.get(q)
+    if hit:
+        return hit, None
+    buckets = await rt.bucket_mgr.list_all(include_archive=True)
+    exact = [b for b in buckets if (b.get("metadata") or {}).get("name", "") == q]
+    if len(exact) == 1:
+        return exact[0], None
+    if len(exact) > 1:
+        ids = "、".join(f"{(b['metadata'] or {}).get('name', '?')}[{b['id']}]" for b in exact[:8])
+        return None, f"有 {len(exact)} 条都叫「{q}」,用 ID 指定:{ids}"
+    fuzzy = [b for b in buckets if q in (b.get("metadata") or {}).get("name", "")]
+    if len(fuzzy) == 1:
+        return fuzzy[0], None
+    if len(fuzzy) > 1:
+        ids = "、".join(f"{(b['metadata'] or {}).get('name', '?')}[{b['id']}]" for b in fuzzy[:8])
+        return None, f"「{q}」命中 {len(fuzzy)} 条,说具体点或用 ID:{ids}"
+    return None, f"没找到叫「{q}」的记忆(也不是有效的 ID)。"
+
+
+# 下划线别名
+_resolve_bucket = resolve_bucket

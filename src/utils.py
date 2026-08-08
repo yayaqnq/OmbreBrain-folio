@@ -522,6 +522,14 @@ def load_config(config_path: Optional[str] = None) -> dict:
     _apply_env_override(config, "OMBRE_COMPRESS_API_FORMAT", "dehydration", "api_format")
     _apply_env_float_override(config, "OMBRE_COMPRESS_TIMEOUT_SECONDS", "dehydration", "timeout_seconds")
 
+    # 付费回退组（免费额度限流后自动切换）—— 写到 config["dehydration_fallback"][*]
+    env_paid_key = os.environ.get("OMBRE_API_KEY_PAID", "")
+    if env_paid_key:
+        config.setdefault("dehydration_fallback", {})["api_key"] = env_paid_key
+    env_paid_model = os.environ.get("OMBRE_MODEL_PAID", "")
+    if env_paid_model:
+        config.setdefault("dehydration_fallback", {})["model"] = env_paid_model
+
     # 向量化组（embedding）—— 写到 config["embedding"][*]
     _apply_env_override(config, "OMBRE_EMBED_API_KEY", "embedding", "api_key")
     _apply_env_override(config, "OMBRE_EMBED_BASE_URL", "embedding", "base_url")
