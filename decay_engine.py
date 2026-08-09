@@ -243,10 +243,12 @@ class DecayEngine:
         for bucket in buckets:
             meta = bucket.get("metadata", {})
 
-            # Skip permanent / feel / protected buckets
-            # 跳过固化桶、feel 桶(心动时刻防遗忘)、保护桶(防衰减)。
+            # Skip permanent / feel / protected / anchored buckets
+            # 跳过固化桶、feel 桶(心动时刻防遗忘)、保护桶(防衰减)、锚定桶(用户主动锚定不应被自动归档)。
             # highlight 单独不防衰减,仍参与衰减/归档,只是浮现时被推到核心准则区。
             if meta.get("type") in ("permanent", "feel", "plan", "letter", "i") or is_protected(meta):
+                continue
+            if str(meta.get("anchor", "")).lower() in ("true", "1"):
                 continue
 
             checked += 1
